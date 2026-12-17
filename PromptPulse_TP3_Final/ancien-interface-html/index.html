@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>PromptPulse</title>
+<style>
+  body { font-family: Arial, sans-serif; max-width: 900px; margin: 20px auto; color: #222; }
+  h1 { font-size: 22px; }
+  h2 { font-size: 17px; border-bottom: 1px solid #ccc; padding-bottom: 4px; margin-top: 28px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { border: 1px solid #ccc; padding: 5px 8px; text-align: left; }
+  th { background: #f2f2f2; }
+  input, button { font-size: 14px; padding: 4px 6px; margin: 2px 0; }
+  button { cursor: pointer; }
+  pre { background: #f7f7f7; border: 1px solid #ddd; padding: 8px; white-space: pre-wrap; min-height: 20px; }
+  .err { color: #b00020; }
+</style>
+</head>
+<body>
+
+<h1>PromptPulse</h1>
+
+<h2>Ingénieurs</h2>
+<table id="engineers"></table>
+
+<h2>Modèles</h2>
+<table id="models"></table>
+
+<h2>Historique des usages</h2>
+<table id="usages"></table>
+
+<h2>Ajouter un usage</h2>
+<form id="usageForm">
+  Ingénieur ID <input id="engineerId" type="number" size="4" required>
+  Modèle ID <input id="modelId" type="number" size="4" required>
+  Input <input id="inputTokens" type="number" size="6" required>
+  Output <input id="outputTokens" type="number" size="6" required>
+  Motif <input id="purpose" required>
+  <button type="submit">Ajouter</button>
+</form>
+<p id="usageMsg"></p>
+
+<h2>Quota</h2>
+Ingénieur ID <input id="quotaId" type="number" size="4" value="1">
+<button onclick="loadQuota()">Voir</button>
+<pre id="quota"></pre>
+
+<h2>Assistant IA</h2>
+Conversation <input id="convId" value="session-1" size="12"><br>
+<input id="question" size="70" value="How many tokens has Nour Ben Salem used this month?"><br>
+<button onclick="ask()">Envoyer (réponse complète)</button>
+<button onclick="stream()">Envoyer (streaming)</button>
+<pre id="answer"></pre>
+
+<script>
+function fillTable(id, rows, cols) {
+  const t = document.getElementById(id);
+  let html = "<tr>" + cols.map(c => "<th>" + c + "</th>").join("") + "</tr>";
+  rows.forEach(r => {
+    html += "<tr>" + cols.map(c => "<td>" + (r[c] ?? "") + "</td>").join("") + "</tr>";
+  });
+  t.innerHTML = html;
+}
+
+async function getJson(url) {
+  const res = await fetch(url);
+  return res.json();
+}
+
+async function loadAll() {
+  const e = await getJson("/api/engineers");
+  fillTable("engineers", e, Object.keys(e[0] || {}));
+  const m = await getJson("/api/models");
+  fillTable("models", m, Object.keys(m[0] || {}));
+  const u = await getJson("/api/usages");
+  fillTable("usages", u, Object.keys(u[0] || {}));
+}
+
+document.getElementById("usageForm").onsubmit = async (ev) => {
+  ev.preventDefault();
+  const body = {
+    engineerId: +engineerId.value,
+    modelId: +modelId.value,
+    inputTokens: +inputTokens.value,
+    outputTokens: +outputTokens.value,
+    purpose: purpose.value
+  };
+  const res = await fetch("/api/usages", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  const msg = document.getElementById("usageMsg");
+  if (res.status === 201) {
+    msg.className = "";
+    msg.textContent = "Usage ajouté.";
+    loadAll();
+  } else {
+    msg.className = "err";
+    msg.textContent = "Erreur " + res.status + " : " + await res.text();
+  }
+};
+
+async function loadQuota() {
+  const res = await fetch("/api/engineers/" + quotaId.value + "/quota");
+  document.getElementById("quota").textContent =
+    res.ok ? JSON.stringify(await res.json(), null, 2) : "Erreur " + res.status;
+}
+
+async function ask() {
+  const out = document.getElementById("answer");
+  out.textContent = "...";
+  const res = await fetch("/api/ai/ask", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question: question.value, conversationId: convId.value })
+  });
+  const data = await res.json();
+  out.textContent = data.answer ?? JSON.stringify(data);
+}
+
+function stream() {
+  const out = document.getElementById("answer");
+  out.textContent = "";
+  const url = "/api/ai/stream?question=" + encodeURIComponent(question.value)
+            + "&conversationId=" + encodeURIComponent(convId.value);
+  const src = new EventSource(url);
+  src.onmessage = (e) => { out.textContent += e.data; };
+  src.onerror = () => src.close();
+}
+
+loadAll();
+</script>
+</body>
+</html>
